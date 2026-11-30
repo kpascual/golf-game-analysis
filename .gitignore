@@ -13,3 +13,6 @@ wheels/
 config.yml
 
 notebooks/*
+
+# API keys
+.env
