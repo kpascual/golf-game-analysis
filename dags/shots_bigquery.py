@@ -13,6 +13,7 @@ day is picked up, and the MERGE keeps reruns idempotent.
 """
 
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -52,6 +53,19 @@ SQLITE_TO_BQ_TYPES = {
     "TEXT": "STRING",
 }
 
+# SQLite's column type affinity can't tell a date string from any other TEXT
+# column, so columns with real BigQuery semantics beyond their SQLite
+# declared type are called out explicitly here.
+COLUMN_TYPE_OVERRIDES = {
+    "practice_date": "DATE",
+}
+
+# Per-BQ-type conversion from the raw SQLite value to a JSON-compatible
+# value matching that type, for columns in COLUMN_TYPE_OVERRIDES.
+VALUE_TRANSFORMS = {
+    "DATE": lambda v: datetime.strptime(v, "%Y-%m-%d").date().isoformat(),
+}
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -63,7 +77,10 @@ def read_sqlite_schema(conn: sqlite3.Connection) -> list[bigquery.SchemaField]:
     if not columns:
         raise ValueError(f"Table '{SOURCE_TABLE}' not found in '{DB_NAME}'.")
     return [
-        bigquery.SchemaField(name, SQLITE_TO_BQ_TYPES.get(col_type.upper(), "STRING"))
+        bigquery.SchemaField(
+            name,
+            COLUMN_TYPE_OVERRIDES.get(name, SQLITE_TO_BQ_TYPES.get(col_type.upper(), "STRING")),
+        )
         for _, name, col_type, *_ in columns
     ]
 
@@ -94,7 +111,7 @@ def get_watermark(client: bigquery.Client) -> str | None:
     return next(iter(client.query(query).result())).watermark
 
 
-def extract_rows(conn: sqlite3.Connection, watermark: str | None) -> list[dict]:
+def extract_rows(conn: sqlite3.Connection, watermark: str | None, schema: list[bigquery.SchemaField]) -> list[dict]:
     """Rows at or after the watermark (all rows when there is no watermark)."""
     conn.row_factory = sqlite3.Row
     query = f"SELECT * FROM {SOURCE_TABLE}"
@@ -102,7 +119,20 @@ def extract_rows(conn: sqlite3.Connection, watermark: str | None) -> list[dict]:
     if watermark is not None:
         query += f" WHERE {WATERMARK_COLUMN} > ?"
         params = (watermark,)
-    return [dict(row) for row in conn.execute(query, params)]
+
+    transforms = {
+        field.name: VALUE_TRANSFORMS[field.field_type]
+        for field in schema
+        if field.field_type in VALUE_TRANSFORMS
+    }
+    rows = []
+    for row in conn.execute(query, params):
+        row = dict(row)
+        for col, transform in transforms.items():
+            if row[col] is not None:
+                row[col] = transform(row[col])
+        rows.append(row)
+    return rows
 
 
 def merge_staging_into_target(client: bigquery.Client, columns: list[str]) -> None:
@@ -142,7 +172,7 @@ def replicate_shots():
 
             watermark = get_watermark(client)
             print(f"  → Watermark: {watermark}")
-            rows = extract_rows(conn, watermark)
+            rows = extract_rows(conn, watermark, schema)
 
         if not rows:
             print("  → No new rows to replicate.")

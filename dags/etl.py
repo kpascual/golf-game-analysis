@@ -146,7 +146,10 @@ def expand_directional_columns(df: pd.DataFrame) -> pd.DataFrame:
     """
     df = df.copy()
     for col in DIRECTIONAL_COLUMNS:
-        df[f"{col}_direction"] = df[col].apply(parse_direction)
+        # astype("string") pins the SQL column to TEXT even when every value
+        # is NaN, since a plain float NaN column would otherwise infer as
+        # FLOAT when written via to_sql.
+        df[f"{col}_direction"] = df[col].apply(parse_direction).astype("string")
         df[f"{col}_value"]     = df[col].apply(parse_magnitude)
         df[f"{col}_value_adj"] = df[col].apply(parse_signed_value)
     return df

@@ -5,9 +5,27 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "anthropic>=2.14.0",
+    "apache-airflow-providers-google>=22.8.0",
     "duckdb>=1.5.3",
+    "google-cloud-bigquery>=3.47.0",
+    "google-genai>=2.34.0",
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+    "nbclient>=0.11.0",
+    "nbformat>=5.11.1",
     "numpy>=2.4.6",
+    "ollama>=0.6.3",
+    "openai>=2.54.0",
     "pandas>=3.0.3",
+    "pydantic>=2.14.2",
+    "python-dotenv>=1.2.4",
     "pyyaml>=6.0.3",
+    "seaborn>=0.13.2",
     "sqlalchemy>=2.0.50",
+]
+
+[tool.uv.workspace]
+members = [
+    "video-processor",
 ]
